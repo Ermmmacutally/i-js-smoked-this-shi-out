@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FF live bookmark: MonsoonSIM game reader for Team FF</title>
+<meta name="description" content="Install the FF live bookmark or user script that reads your MonsoonSIM game and runs the daily plan of Team FF.">
+<link rel="canonical" href="https://profeinty.github.io/My-Reason-For-Late-Replies-__-/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%276%27 fill=%27%232445A8%27/%3E%3Ctext x=%2716%27 y=%2722%27 font-family=%27Arial%27 font-weight=%27700%27 font-size=%2715%27 fill=%27white%27 text-anchor=%27middle%27%3EFF%3C/text%3E%3C/svg%3E">
+<meta property="og:type" content="website">
+<meta property="og:title" content="FF live bookmark: MonsoonSIM game reader for Team FF">
+<meta property="og:description" content="Install the FF live bookmark or user script that reads your MonsoonSIM game and runs the daily plan of Team FF.">
+<meta property="og:url" content="https://profeinty.github.io/My-Reason-For-Late-Replies-__-/">
+<meta property="og:image" content="https://profeinty.github.io/My-Reason-For-Late-Replies-__-/og.png">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","name":"FF live bookmark","url":"https://profeinty.github.io/My-Reason-For-Late-Replies-__-/","description":"Install the FF live bookmark or user script that reads your MonsoonSIM game and runs the daily plan of Team FF."}</script>
+<style>
+:root{--bg:#ECEFEA;--panel:#FAFBF8;--ink:#17221D;--muted:#55655D;--line:#D0D8D1;--accent:#2445A8;--accent-ink:#fff;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0F1412;--panel:#161D1A;--ink:#E3EAE5;--muted:#95A59D;--line:#29342F;--accent:#8AA4FF;--accent-ink:#0B1433;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:640px;margin:0 auto;padding:28px 16px 48px;display:flex;flex-direction:column;gap:16px}
+h1{margin:0;font-size:1.4rem}
+section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+h2{margin:0 0 8px;font-size:1rem}
+p,ol{margin:0}
+ol{padding-left:1.2em}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+a.bm{display:inline-block;font-weight:650;color:var(--accent);border:1.5px dashed var(--accent);border-radius:8px;padding:6px 12px;text-decoration:none;cursor:grab}
+button{font:600 .9rem system-ui,sans-serif;background:var(--accent);color:var(--accent-ink);border:0;border-radius:8px;padding:8px 12px;cursor:pointer}
+.hint{font-size:.85rem;color:var(--muted)}
+code{font-size:.8rem;word-break:break-all}
+nav{display:flex;flex-wrap:wrap;gap:16px}
+nav a,footer a{color:var(--accent);font-weight:600}
+footer{font-size:.8rem;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <h1>FF live bookmark</h1>
+  <nav aria-label="Pages"><a href="calc/">Calculator</a><a href="ff-live.user.js">User script</a><a href="reader.js">Reader</a><a href="reader-lite.js">Lite</a></nav>
+  <p class="hint">One click in your MonsoonSIM tab starts the FF game reader. The bookmark always loads the newest reader from this site, so you never have to remake it when the reader changes. It only reads the game until you turn on Auto-click or start the bot.</p>
+
+  <section>
+    <h2>Fully automatic (computer, Chrome)</h2>
+    <ol>
+      <li>Install the free <b>Tampermonkey</b> extension from the Chrome Web Store.</li>
+      <li>Open <a href="ff-live.user.js">ff-live.user.js</a> and press <b>Install</b>. From then on the FF panel opens by itself on every game tab: no bookmark to click.</li>
+      <li>On the game, open the panel's <b>Bot</b> tab and tick <b>Run by itself</b> once. If Chrome says it blocked a pop-up, click that sign at the right of the address bar and choose <b>Always allow</b>, so the bot can open the calculator.</li>
+      <li>When the calculator asks for the team passcode, leave <b>Remember this device</b> ticked, so it opens without asking next time.</li>
+    </ol>
+    <p>After that, just open the game: the bot opens the calculator, takes its plan and plays each day. Its Stop button, the Stop bar or Esc stops it; untick Run by itself to go back to pressing Start.</p>
+  </section>
+
+  <section>
+    <h2>On a computer</h2>
+    <p>Drag the one for your mode to the bookmarks bar (press Ctrl+Shift+B if you can't see the bar).</p>
+    <div class="row" id="drag"></div>
+  </section>
+
+  <section>
+    <h2>On a tablet or phone</h2>
+    <ol>
+      <li>Tap a copy button below.</li>
+      <li>Bookmark any page, then edit that bookmark: name it as shown and paste over its address.</li>
+      <li>On the game tab, open your bookmarks (Safari) or type the name in the address bar (Chrome) and tap it.</li>
+    </ol>
+    <div class="row" id="copy"></div>
+    <p class="hint" id="msg" role="status"></p>
+  </section>
+
+  <section>
+    <h2>Using it</h2>
+    <p>Open the calculator, press <b>Go live</b> so the game opens linked to it, then click the bookmark on the game tab. The FF panel opens on the game: drag it by its blue title bar, switch tabs for Today, Stores, Stock and Checks, and press <b>Alt+F</b> to hide or show it. On its own it only reads the game.</p>
+    <p><b>Bot</b> (Bot tab, off until you press Start): press <b>Check the screens</b>, then tick <b>Practice</b> and press Start to see what it would do without sending anything. With Practice off, Start opens the calculator, takes its plan for the day and does it: B2B deals, shop and warehouse space, raw materials, store stock and marketing, each within its budget. Its Stop button, the Stop bar or Esc stops it. Machines and prices are still yours to do in the game.</p>
+    <p style="margin-top:8px"><b>Auto-click</b> (Auto tab, off until you turn it on): press <b>Pick a button</b>, click the game buttons you want pressed, set the wait, then tick Auto-click. It presses them in order and repeats. The red <b>Stop</b> bar or <b>Esc</b> stops it. It only presses buttons; it never types into fields.</p>
+    <p style="margin-top:8px"><b>FF lite</b> (the second bookmark): a small, fast day engine with no panel and no calculator. Each new day it reads Retail Sales &amp; Price once, orders every store up to 3.5 days of its sales (one order a store, every product, lots of 500) and sets marketing to the store's lowest Unit Sold over Media A/B/C, skipping anything already right. It does no B2B, Web Market or rent, and it turns the full bot off in that tab. The button at the bottom left turns it on or off.</p>
+    <p class="hint" style="margin-top:8px">If nothing happens, the game page may block outside scripts. Use the Console way in the calculator instead (Copy game reader, paste in the Console).</p>
+  </section>
+  <footer>© 2026 <b>FF Femboy Furries</b>. All rights reserved.</footer>
+</main>
+<script>
+const SRC = new URL("reader.js", location.href).href;   // wherever this page is hosted, reader.js sits next to it
+const LITE = new URL("reader-lite.js", location.href).href;   // the small, fast day engine (no panel, no calculator)
+const MODES = [["14", "FF live 14", SRC], ["14", "FF lite 14", LITE]];
+const bookmark = (mode, src) => "javascript:" + encodeURIComponent(
+  `(()=>{window.__FF_MODE=${JSON.stringify(mode)};var s=document.createElement("script");` +
+  `s.charset="utf-8";s.src=${JSON.stringify(src)}+"?t="+Date.now();` +
+  `s.onerror=function(){alert("FF live could not load the reader. The game may block outside scripts: use the Console way from the calculator.")};` +
+  `(document.head||document.documentElement).appendChild(s)})();void 0`);
+for (const [m, name, src] of MODES) {
+  const a = document.createElement("a");
+  a.className = "bm"; a.href = bookmark(m, src); a.textContent = name; a.title = "Drag me to your bookmarks bar";
+  a.addEventListener("click", e => { e.preventDefault(); document.getElementById("msg").textContent = "Drag it to the bookmarks bar instead of clicking it here."; });
+  document.getElementById("drag").append(a);
+  const b = document.createElement("button");
+  b.type = "button"; b.textContent = "Copy " + name;
+  b.addEventListener("click", async () => {
+    const msg = document.getElementById("msg");
+    try { await navigator.clipboard.writeText(bookmark(m, src)); msg.textContent = `Copied. Paste it as the address of a bookmark named ${name}.`; }
+    catch (_) { msg.innerHTML = ""; const c = document.createElement("code"); c.textContent = bookmark(m, src); msg.append("Copy this by hand: ", c); }
+  });
+  document.getElementById("copy").append(b);
+}
+</script>
+</body>
+</html>
