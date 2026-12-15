@@ -2,7 +2,7 @@
 
 Hosts the FF MonsoonSIM game reader so the **FF live** bookmark can load the newest version on every click.
 
-- `reader.js` is the reader (v13.25). It opens a draggable FF panel on the game tab with Live, Today, Stores, Stock, Checks, Deals and Bot tabs; Alt+F hides it. The Bot tab plays the day from the calculator's plan (see below). Edit it and push to `main` to update everyone's bookmark.
+- `reader.js` is the reader (v13.26). It opens a draggable FF panel on the game tab with Live, Today, Stores, Stock, Checks, Deals and Bot tabs; Alt+F hides it. The Bot tab plays the day from the calculator's plan (see below). Edit it and push to `main` to update everyone's bookmark.
 - `new_patch_for_detection_bypass.js` is the new anti bot detection patch script since the monsoonsim retarded bastard add a new detection script
 - `reader-lite.js` (lite v1) is a small, fast day engine for Mode 14, loaded by its own **FF lite 14** bookmark. It has no panel and no calculator: each new day it reads Retail Sales & Price once, orders every store up to 3.5 days of its sales (one order a store with every product, lots of 500, yesterday's order counted as on the way, the cheaper vendor) and sets marketing to the store's lowest Unit Sold split over Media A/B/C, sending nothing that is already right. No B2B, Web Market or rent. It turns the full bot off in that tab; the button at the bottom left turns it on or off. Settings (`cover`, `lot`, `stock`, `mkt`) are in localStorage `ff-lite:<host>`; its lines go to the same log as the full bot.
 - `index.html` is the install page with the bookmarks for Mode 14 (Mode 12i is no longer played).
@@ -37,7 +37,7 @@ It sets `window.__FF_MODE` to the calculator mode, then adds a `<script>` tag fo
 
 The Deals tab checks B2B > B2B Offers and shows which open deals it would grab. Smart mode: enough stock in the warehouses and price at least cost x margin (default 1.15); bids go in 3% under the max price. Grab all mode skips those checks. One deal per product per day (the game's limit). The Deals tab only previews; the Bot tab accepts and bids on the deals the calculator's plan picks. (The Auto tab and its auto-click were removed in v11.)
 
-## Bot (reader v13.25)
+## Bot (reader v13.26)
 
 The Bot tab follows the calculator's plan: every quantity, price and budget comes from the calculator, nothing is a fixed number in the bot.
 

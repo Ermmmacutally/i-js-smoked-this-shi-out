@@ -172,7 +172,7 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   const mem = await p.evaluate(() => JSON.parse(localStorage.getItem("ff-reader:" + location.host + ":14")).calcTab);
   check("D2 own tab preferred for a while", typeof mem === "number" && mem > Date.now() + 3600e3, String(mem));
   const rep = await p.evaluate(() => window.__ff.report());
-  check("D2 report has the link and the log", /reader v13\.25/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
+  check("D2 report has the link and the log", /reader v13\.26/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
   check("D2 no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
@@ -855,6 +855,19 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   check("TM the Bot tab lists the team's bots", /Orders and space/.test(pane) && /day 5/.test(pane), pane);
   check("TM no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs].join("; "));
   await A.ctx.close(); await B.ctx.close();
+}
+{   // DV: click pacing deviates up to 2.03% and nets zero over every run of 8 clicks (same average pace); the floor keeps it above the game's 1 s limit
+  const {ctx, p, errs} = await open();
+  const cys = await p.evaluate(() => window.__ff.devCycle ? Array.from({length: 3}, () => window.__ff.devCycle()) : [[1, 1, 1, 1, 1, 1, 1, 1]]);
+  const flat = cys.flat(), DEV = 0.0203;
+  const within = flat.every(f => f >= 1 - DEV - 1e-9 && f <= 1 + DEV + 1e-9);
+  const balanced = cys.every(g => g.length === 8 && Math.abs(g.reduce((a, b) => a + b, 0) - 8) < 1e-9);
+  const spread = Math.max(...flat) - Math.min(...flat);
+  check("DV every click gap stays within 2.03%", within, flat.map(f => (f - 1).toFixed(4)).join(" "));
+  check("DV each run of 8 nets zero (same average pace)", balanced, cys.map(g => (g.reduce((a, b) => a + b, 0) - 8).toExponential(1)).join(" "));
+  check("DV the gaps actually vary", spread > 0, "spread " + spread.toFixed(4));
+  check("DV no page errors", !errs.length, errs.join("; "));
+  await ctx.close();
 }
 await b.close();
 console.log(fails ? `${fails} FAILED` : "ALL PASS"); process.exit(fails ? 1 : 0);

@@ -3,7 +3,7 @@
 (async () => {
   if (window.__ff && window.__ff.stop) window.__ff.stop();
   document.getElementById("ff-reader-box")?.remove(); document.getElementById("ff-calc")?.remove();
-  const V = 4, BUILD = "v13.25", LIST = 1030, CLICK = 1500;
+  const V = 4, BUILD = "v13.26", LIST = 1030, CLICK = 1500, DEV = 0.0203, DEVN = 8;
   const MODE = String(window.__FF_MODE || ""), TAG = MODE;
   const LOGK = "ff-reader-log:" + location.host;
   let LOG = []; try { LOG = JSON.parse(localStorage.getItem(LOGK)) || []; } catch (e) {}
@@ -32,6 +32,13 @@
   const floors = {list: LIST, page: 0, ajax: 0}, gaps = {}, lastAt = {}, slowAt = {};
   for (const [k, v] of Object.entries(mem.gapFloors || {})) if (k in floors) floors[k] = Math.min(3000, Math.max(floors[k], +v || 0));
   for (const k in floors) gaps[k] = floors[k];
+  const devCycle = () => {   // a fresh run of DEVN factors that sum to DEVN: DEVN/2 ± pairs, so the ±DEV wobble nets zero every DEVN clicks (same average pace)
+    const a = []; for (let i = 0; i < DEVN / 2; i++) { const d = Math.random() * DEV; a.push(1 + d, 1 - d); }
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  };
+  const jcyc = {};   // per kind: pop one factor per click; refill with a fresh cycle when empty
+  const dev = k => { let a = jcyc[k]; if (!a || !a.length) a = jcyc[k] = devCycle(); return a.pop(); };
   let hits = 0;
   const URG = {};
   const hold = k => {
@@ -40,6 +47,7 @@
   };
   const pace = async (k, ms = gaps[k], urgent) => {
     if (urgent) URG[k] = (URG[k] || 0) + 1;
+    else if (ms > 0) ms = Math.round(ms * dev(k));   // wobble the gap by up to ±DEV (never below the game's floor, since 1030×(1-0.0203)=1009 > the 1 s limit)
     try { for (let w; (w = Math.max((lastAt[k] || 0) + ms - Date.now(), urgent ? 0 : URG[k] ? 30 : hold(k))) > 0;) await sleep(w); lastAt[k] = Date.now(); }
     finally { if (urgent) URG[k]--; }
   };
@@ -2392,7 +2400,7 @@
     for (const w of waits) w.go(); waits.clear();
     host?.remove(); host = null; CB.host?.remove(); if (window.__ff && window.__ff.timer === timer) delete window.__ff;
   }
-  window.__ff = {timer, stop, read: () => { wantFull = true; }, data: () => D, bot: BOT, report: ffReport, link: () => ({...link, win: !!link.win, frame: !!CB.frame, heard: CB.heard, locked: CB.locked || link.locked}), plan: p => takePlan(p, "pasted"), orders: async () => { await readOrders(true); if ($id("MENU2_web1")) await readWeb(true); }};
+  window.__ff = {timer, stop, read: () => { wantFull = true; }, data: () => D, bot: BOT, report: ffReport, link: () => ({...link, win: !!link.win, frame: !!CB.frame, heard: CB.heard, locked: CB.locked || link.locked}), plan: p => takePlan(p, "pasted"), orders: async () => { await readOrders(true); if ($id("MENU2_web1")) await readWeb(true); }, devCycle};
   if (window.opener) hello();
   if (self.origin === "null") msg = "This tab was opened in a sandbox, so it can't read the game. Open your game normally, run the reader there and use Copy data.";
   paint();
