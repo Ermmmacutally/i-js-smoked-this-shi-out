@@ -172,7 +172,7 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   const mem = await p.evaluate(() => JSON.parse(localStorage.getItem("ff-reader:" + location.host + ":14")).calcTab);
   check("D2 own tab preferred for a while", typeof mem === "number" && mem > Date.now() + 3600e3, String(mem));
   const rep = await p.evaluate(() => window.__ff.report());
-  check("D2 report has the link and the log", /reader v13\.26/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
+  check("D2 report has the link and the log", /reader v13\.27/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
   check("D2 no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
@@ -846,11 +846,9 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   check("TM leader leaves store stock to the teammate's bot", st(SA, "buy_store").every(s => s.st === "skipped" && /teammate/.test(s.why)), st(SA, "buy_store").map(s => s.why).join(" | "));
   check("TM teammate never does parts outside its role", ["marketing", "b2b"].every(k => st(SB, k).every(s => s.st === "skipped")), SB.map(s => s.id + ":" + s.st).join(" "));
   await B.p.waitForTimeout(1500);
-  const msgs = (await (await fetch(BASE + "/team/" + code + "/json?poll=1")).text()).split("\n").filter(Boolean).map(l => JSON.parse(l)), last = {};
-  for (const m of msgs.filter(m => m.title === "bot")) { const x = JSON.parse(m.message); last[x.id] = x; }
-  const bots = Object.values(last);
-  check("TM both bots post what they did today", bots.length === 2 && bots.every(x => x.day === 5 && x.done > 0), JSON.stringify(last));
-  check("TM the leader's plan is on the team note once (no repeats)", msgs.filter(m => m.title === "plan").length === 1, msgs.map(m => m.title + (m.attachment ? "(file)" : "")).join(" "));
+  const note = await (await fetch(BASE + "/team/" + code)).json(), bots = Object.values(note.bots || {});
+  check("TM both bots post what they did today", bots.length === 2 && bots.every(x => x.day === 5 && x.done > 0), JSON.stringify(note.bots));
+  check("TM the leader's plan is on the team note", note.plan && +note.plan.day === 5, JSON.stringify(note.plan && note.plan.day));
   const pane = await A.p.evaluate(new Function(`return ${sh('[data-f="team"]')}.innerText`));
   check("TM the Bot tab lists the team's bots", /Orders and space/.test(pane) && /day 5/.test(pane), pane);
   check("TM no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs].join("; "));

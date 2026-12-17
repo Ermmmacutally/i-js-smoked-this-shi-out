@@ -297,21 +297,19 @@ const onRow = b => {   // the approve and cancel buttons of a Transactions row
   t.status = t.type === "PO" ? "PO Issued" : /Rental/.test(t.what) ? "Under Contract" : "Approved"; t.by = ME; t.okDay = S.day; S.approved.push(t.id);
   return `<span class="badge bg-success">${t.status}</span>`;
 };
-const TEAMS = {}; let TEAMN = 0;
+const TEAMS = {};
 http.createServer((req, res) => {
   const u = new URL(req.url, "http://x"), q = u.searchParams; let body = "";
   req.on("data", c => body += c);
   req.on("end", () => {
     const send = (t, type = "text/html; charset=utf-8") => { res.writeHead(200, {"Content-Type": type, "Cache-Control": "no-store"}); res.end(t); };
     if (/PRC|PRICE/i.test([...q.getAll("cmd"), ...new URLSearchParams(body).getAll("cmd")].join(" "))) log.push({t: Date.now(), m: "PRICE", q: u.search});   // must never happen
-    if (u.pathname.startsWith("/team/")) {   // a stand-in for ntfy.sh: PUT /team/<topic> posts (Title header; Filename makes it a file), GET /team/<topic>/json?poll=1 lists, /team/file/<id> serves a file
-      const [, , topic, sub] = u.pathname.split("/");
-      if (topic === "file") return send(TEAMS["f:" + sub] || "", "application/json");
-      if (req.method === "PUT" || req.method === "POST") { const id = "m" + (++TEAMN), m = {id, time: Math.floor(Date.now()/1000), event: "message", topic, title: req.headers.title || "", message: body};
-        if (req.headers.filename) { TEAMS["f:" + id] = body; m.message = "You received a file: " + req.headers.filename; m.attachment = {name: req.headers.filename, size: body.length, url: `http://${req.headers.host}/team/file/${id}`}; }
-        (TEAMS[topic] = TEAMS[topic] || []).push(m); return send(JSON.stringify(m), "application/json"); }
-      if (sub === "json") return send((TEAMS[topic] || []).map(m => JSON.stringify(m) + "\n").join(""), "application/x-ndjson");
-      res.writeHead(404); return res.end();
+    if (u.pathname.startsWith("/team/")) {   // a stand-in for the ff-tech /team endpoint: one doc per topic, POST {title,...} writes, GET returns {bots, plan, planBy, planAt}
+      const topic = u.pathname.split("/")[2], d = (TEAMS[topic] = TEAMS[topic] || {bots: {}, plan: null});
+      if (req.method === "PUT" || req.method === "POST") { let x = {}; try { x = JSON.parse(body); } catch (e) {}
+        if (x.title === "plan") { d.plan = x.plan; d.planBy = x.by; d.planAt = x.at; } else if (x.id) d.bots[x.id] = x;
+        return send(JSON.stringify({ok: true}), "application/json"); }
+      return send(JSON.stringify(d), "application/json");
     }
     if (u.pathname === "/reader.js") return send(fs.readFileSync(READER, "utf8"), "text/javascript; charset=utf-8");
     if (u.pathname === "/reader-lite.js") return send(fs.readFileSync(new URL("../reader-lite.js", import.meta.url), "utf8"), "text/javascript; charset=utf-8");

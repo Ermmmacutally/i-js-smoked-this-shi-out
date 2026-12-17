@@ -3,7 +3,7 @@
 (async () => {
   if (window.__ff && window.__ff.stop) window.__ff.stop();
   document.getElementById("ff-reader-box")?.remove(); document.getElementById("ff-calc")?.remove();
-  const V = 4, BUILD = "v13.26", LIST = 1030, CLICK = 1500, DEV = 0.0203, DEVN = 8;
+  const V = 4, BUILD = "v13.27", LIST = 1030, CLICK = 1500, DEV = 0.0203, DEVN = 8;
   const MODE = String(window.__FF_MODE || ""), TAG = MODE;
   const LOGK = "ff-reader-log:" + location.host;
   let LOG = []; try { LOG = JSON.parse(localStorage.getItem(LOGK)) || []; } catch (e) {}
@@ -785,27 +785,28 @@
   const ROLES = {all: ["Everything", null], orders: ["Orders and space", ["rent_shop", "rent_wh", "buy_store", "buy_raw", "buy_wh_goods", "machine", "price", "other"]],
     deals: ["B2B deals", ["b2b"]], market: ["Marketing and Web Market", ["marketing", "ecom"]]};
   const roleOwn = (role, sec) => { const r = (ROLES[role] || ROLES.all)[1]; return !r || r.includes(sec); };
-  // team note: one shared ntfy.sh topic per team (the team code, mem.team). The leader's bot posts its calculator plan there; every bot posts what it covers and did
-  const TEAMURL = () => window.__FF_TEAM || "https://ntfy.sh", TEAM = {data: null, at: 0, err: "", files: new Map(), mine: {}, sentPlan: "", sentAt: 0};
+  // team note: one shared doc per team (the team code, mem.team), hosted on our own ff-tech
+  // Cloudflare Pages (/team/<code>). ntfy.sh started refusing browser writes (403, no CORS),
+  // so we host it ourselves: GET returns {bots, plan, planBy, planAt}, POST a JSON body
+  // {title, ...} stores the leader's plan or a bot's heartbeat. POST uses no custom headers
+  // (a simple request, no preflight) so the write always goes through.
+  const TEAMURL = () => window.__FF_TEAM || "https://ff-tech.pages.dev/team", TEAM = {data: null, at: 0, err: "", mine: {}, sentPlan: "", sentAt: 0};
   const botId = () => { if (!mem.botId) { mem.botId = Math.random().toString(36).slice(2, 10); save(); } return mem.botId; };
   const teamGet = async () => {
     if (!mem.team) return null;
     try {
-      const r = await fetch(`${TEAMURL()}/${encodeURIComponent(mem.team)}/json?poll=1&since=30m`, {cache: "no-store"}); if (!r.ok) throw new Error("the team note answered " + r.status);
-      const ms = (await r.text()).split("\n").map(l => { try { return JSON.parse(l); } catch (e) { return null; } }).filter(m => m && m.event === "message"), d = {bots: {}, plan: null};
-      const body = async m => { if (!m.attachment) return JSON.parse(m.message); if (!TEAM.files.has(m.id)) { const f = await fetch(m.attachment.url, {cache: "no-store"}); TEAM.files.set(m.id, await f.json()); } return TEAM.files.get(m.id); };
-      for (const m of ms.filter(m => m.title === "bot")) try { const x = await body(m); if (x && x.id) d.bots[x.id] = x; } catch (e) {}
-      const pm = ms.filter(m => m.title === "plan").pop(); if (pm) try { const x = await body(pm); if (x && x.plan) Object.assign(d, {plan: x.plan, planBy: x.by, planAt: x.at}); } catch (e) {}
-      TEAM.data = d; TEAM.at = Date.now(); TEAM.err = "";
+      const r = await fetch(`${TEAMURL()}/${encodeURIComponent(mem.team)}`, {cache: "no-store"}); if (!r.ok) throw new Error("the team note answered " + r.status);
+      const d = await r.json();
+      TEAM.data = {bots: d.bots || {}, plan: d.plan || null, planBy: d.planBy, planAt: d.planAt}; TEAM.at = Date.now(); TEAM.err = "";
     } catch (e) { TEAM.err = e.message; }
     return TEAM.data;
   };
-  const teamSend = async (title, x) => {   // a big message goes up as a file (ntfy keeps it 3 hours)
-    if (!mem.team) return; const b = JSON.stringify(x);
-    try { const r = await fetch(`${TEAMURL()}/${encodeURIComponent(mem.team)}`, {method: "PUT", body: b, headers: {Title: title, ...(b.length > 3500 ? {Filename: title + ".json"} : {})}}); if (!r.ok) throw new Error("the team note answered " + r.status); TEAM.err = ""; }
+  const teamSend = async (title, x) => {
+    if (!mem.team) return;
+    try { const r = await fetch(`${TEAMURL()}/${encodeURIComponent(mem.team)}`, {method: "POST", body: JSON.stringify({title, ...x})}); if (!r.ok) throw new Error("the team note answered " + r.status); TEAM.err = ""; }
     catch (e) { TEAM.err = e.message; } paint();
   };
-  const teamPlan = p => {   // post the leader's plan when it changed, at most every 5 s (ntfy limits how often), and always the latest one
+  const teamPlan = p => {   // post the leader's plan when it changed, at most every 5 s, and always the latest one
     TEAM.next = p; if (TEAM.timer) return;
     const go = () => { TEAM.timer = 0; const q = TEAM.next, sig = JSON.stringify(q.steps) + q.day; if (sig === TEAM.sentPlan) return; TEAM.sentPlan = sig; TEAM.sentAt = Date.now(); teamSend("plan", {plan: q, by: botId(), at: Date.now()}); };
     const wait = TEAM.sentAt + 5000 - Date.now(); if (wait <= 0) go(); else TEAM.timer = setTimeout(go, wait);
