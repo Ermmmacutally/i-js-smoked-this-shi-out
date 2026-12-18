@@ -172,7 +172,7 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   const mem = await p.evaluate(() => JSON.parse(localStorage.getItem("ff-reader:" + location.host + ":14")).calcTab);
   check("D2 own tab preferred for a while", typeof mem === "number" && mem > Date.now() + 3600e3, String(mem));
   const rep = await p.evaluate(() => window.__ff.report());
-  check("D2 report has the link and the log", /reader v13\.27/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
+  check("D2 report has the link and the log", /reader v13\.28/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
   check("D2 no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
@@ -703,6 +703,21 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   check("MK marketing kept at the game's lowest amount isn't a failure", S.length === 2 && S.every(s => s.st !== "failed" && /1552|1,552/.test(s.why)), S.map(s => s.st + " " + s.why).join(" | "));
   check("MK the bot keeps running", on);
   check("MK no page errors", !errs.length, errs.join("; "));
+  await ctx.close();
+}
+{   // MX: marketing = each media's OWN minimum × a multiplier (user, 2026-12-18). A known minimum is multiplied; an unknown one is learned (the game keeps its floor), then multiplied next time.
+  const mem = {...MEM, mkMul: 2, mkMin: {marketing2: {berlin: 50}}};   // Media B's minimum already known (50); Media A and C unknown
+  const plan = {...only(() => false), planId: "test-mkmul", budgets: {...PLAN.budgets, marketing: 50000}};
+  plan.steps = ["MA", "MB", "MC"].map((ag, i) => ({id: `d5:mkt:Berlin:${ag}`, seq: i + 1, section: "marketing", action: "set", target: "Berlin", price: 999, agency: ag, cost: 999}));
+  const {ctx, p, errs} = await open("", mem, "&m14=1&cash=2000000&mkmins=195,50,900");
+  await p.evaluate(pl => window.__ff.plan(pl), plan); await click(p, '[data-bot="go"]'); await runDone(p);
+  const S = await steps(p), L = await server(), m2 = await memOf(p), on = await p.evaluate(() => window.__ff.bot.on);
+  for (const s of S) console.log("  ", s.sec, s.t, "=>", s.st, "|", s.why);
+  check("MX known minimum × 2: Media B 50 → 100", L.S.mkt.MB[11] === 100, "MB[11]=" + L.S.mkt.MB[11]);
+  check("MX unknown minimum learned, the game keeps its floor: A 195, C 900", L.S.mkt.MA[11] === 195 && L.S.mkt.MC[11] === 900, JSON.stringify({A: L.S.mkt.MA[11], C: L.S.mkt.MC[11]}));
+  check("MX the learned minimums are cached for next time", m2.mkMin && m2.mkMin.marketing1 && m2.mkMin.marketing1.berlin === 195 && m2.mkMin.marketing3 && m2.mkMin.marketing3.berlin === 900, JSON.stringify(m2.mkMin));
+  check("MX no failures, bot still running", S.length === 3 && S.every(s => s.st === "done") && on, S.map(s => s.st).join(","));
+  check("MX no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
 {   // GA: with grab-all on, slow deal answers don't hold up the day's sales read (HKD game 2026-12-11: from day 37 no day's read finished, so no stock orders or plan)

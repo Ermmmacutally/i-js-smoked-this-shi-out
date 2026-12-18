@@ -3,7 +3,7 @@
 (async () => {
   if (window.__ff && window.__ff.stop) window.__ff.stop();
   document.getElementById("ff-reader-box")?.remove(); document.getElementById("ff-calc")?.remove();
-  const V = 4, BUILD = "v13.27", LIST = 1030, CLICK = 1500, DEV = 0.0203, DEVN = 8;
+  const V = 4, BUILD = "v13.28", LIST = 1030, CLICK = 1500, DEV = 0.0203, DEVN = 8;
   const MODE = String(window.__FF_MODE || ""), TAG = MODE;
   const LOGK = "ff-reader-log:" + location.host;
   let LOG = []; try { LOG = JSON.parse(localStorage.getItem(LOGK)) || []; } catch (e) {}
@@ -1591,13 +1591,16 @@
     const h1 = await get(url), cards = [...dom(h1).querySelectorAll("[data-action^='marketing']")].map(el => ({act: el.getAttribute("data-action"), text: tx(el)}));
     const agOf = name => { const k = String(name || "").trim(), m = k.match(/^M([A-Z])$/i), t = (m ? "Media " + m[1] : k).toLowerCase(), hit = cards.filter(c => c.text.toLowerCase() === t);
       return hit.length === 1 ? hit[0] : m && cards.length === 3 ? cards["ABC".indexOf(m[1].toUpperCase())] || null : null; };
-    const by = new Map();
+    const by = new Map(), mul = +mem.mkMul || 0;   // mul > 0: ignore the plan's amount, spend each media's own minimum × mul (the minimum is the "ratio"); 1 = learn a new minimum (the game keeps its floor)
     for (const s of list) {
       const parts = s.media && typeof s.media === "object" && Object.keys(s.media).length ? Object.entries(s.media) : [[s.agency || "", s.act === "pause" ? 0 : s.price ?? s.qty]], got = [];
-      for (const [name, v] of parts) { const c = agOf(name); if (!c) { mark(s, "failed", `no single media “${name}” on the marketing screen`); break; } got.push([c, Math.round(+v)]); }
+      for (const [name, v] of parts) { const c = agOf(name); if (!c) { mark(s, "failed", `no single media “${name}” on the marketing screen`); break; }
+        let amt = Math.round(+v);
+        if (mul > 0 && s.act !== "pause") { const min = (mem.mkMin && mem.mkMin[c.act] || {})[nm(s.where)]; amt = min > 0 ? Math.round(min * mul) : 1; }   // min unknown yet: send 1 so the game bumps it to the floor, which we then learn
+        got.push([c, amt]); }
       if (s.state === "failed") { oops(run); continue; }
       if (got.some(([, v]) => !(v >= 0))) { mark(s, "failed", "the plan has no GBP/day for it"); oops(run); continue; }
-      const cost = s.cost > 0 ? s.cost : got.reduce((t, [, v]) => t + v, 0), why = refuse(run, s, cost, list.filter(x => x !== s && x.queued).reduce((t, x) => t + x.cost, 0));
+      const cost = mul > 0 ? got.reduce((t, [, v]) => t + v, 0) : (s.cost > 0 ? s.cost : got.reduce((t, [, v]) => t + v, 0)), why = refuse(run, s, cost, list.filter(x => x !== s && x.queued).reduce((t, x) => t + x.cost, 0));
       if (why) { mark(s, "skipped", why); continue; }
       s.queued = true; s.cost = cost; s.parts = got.length; s.okParts = 0; s.amount = cost; s.qtyDone = cost; s.priceDone = cost;
       for (const [c, v] of got) by.set(c, [...(by.get(c) || []), {s, val: v}]);
@@ -1621,7 +1624,8 @@
       if (typeof r !== "string" || e) { xs.forEach(x => { if (x.s.state === "failed") return; x.s.unsure = typeof r !== "string" && !!r && !!r.unsure; mark(x.s, "failed", e ? `the game said “${e}”` : r ? r.err : "the bot was stopped"); }); oops(run); continue; }
       const g = await wizSend(formOf(await get(url)), {nextAction: c.act}), now = typeof g === "string" ? boxes(g) : null;   // read back what the game holds now
       for (const x of xs) { if (x.same || !x.k || x.s.state === "failed") continue; const b = now && now.find(y => y.k === x.k);
-        if (b && toNum(b.v) > x.val && x.val > 0) { if (++x.s.okParts === x.s.parts) { spend(run, x.s, x.s.cost); mark(x.s, "done", `the game keeps ${c.text} at ${b.v} for ${x.s.where}, its lowest amount, not ${x.val}`); } continue; }   // HKD game 2026-12-11: 374 asked, 1,552 kept
+        if (b && toNum(b.v) > x.val && x.val > 0) { if (!mem.mkMin) mem.mkMin = {}; if (!mem.mkMin[c.act]) mem.mkMin[c.act] = {}; mem.mkMin[c.act][nm(x.s.where)] = toNum(b.v); save();   // learn this media's minimum for the store, so mkMul can multiply it next time
+          if (++x.s.okParts === x.s.parts) { spend(run, x.s, x.s.cost); mark(x.s, "done", `the game keeps ${c.text} at ${b.v} for ${x.s.where}, its lowest amount, not ${x.val}`); } continue; }   // HKD game 2026-12-11: 374 asked, 1,552 kept
         if (b && toNum(b.v) !== x.val) { mark(x.s, "failed", `${c.text} shows ${b.v} for ${x.s.where} after the change, not ${x.val}`); oops(run); continue; }
         if (++x.s.okParts === x.s.parts) { spend(run, x.s, x.s.cost); mark(x.s, "done", `${n(x.s.cost)}/day${b ? ", the game shows it" : ""}`); } }
     }
@@ -2196,6 +2200,7 @@
       <div class="r"><label class="k">Role <select data-bot="role" data-f="botrole">${Object.entries(ROLES).map(([k, r]) => `<option value="${k}">${r[0]}</option>`).join("")}</select></label></div>
       <div class="r"><label class="k">Team code <input data-bot="team" data-f="botteam" placeholder="paste the leader's code" style="width:11em"></label><button class="a" data-bot="teamnew">New code (I lead)</button></div><p class="k" data-f="team"></p>
       <div class="r"><label class="k"><input type="checkbox" data-bot="snap" data-f="botsnap"> <span data-f="snaptext">Take fixed-price B2B deals the moment a day starts, from 4/10 of the game</span></label></div>
+      <div class="r"><label class="k">Marketing = each media's own minimum × <input data-bot="mkmul" data-f="botmkmul" inputmode="decimal" placeholder="off" style="width:3.5em"></label> <span class="k" data-f="mkmultext"></span></div>
       <details><summary class="k">Warehouse space: <span data-f="whsum">the calculator decides</span></summary><div class="r"><select data-wh="city" data-f="whcity" aria-label="Warehouse"></select>
       <input type="number" min="500" step="500" data-wh="m2" placeholder="m²" aria-label="Square metres" style="width:7em"><select data-wh="term" aria-label="Contract"><option value="">its contract now</option><option value="1">1-day contract</option><option value="7">7-day contract</option><option value="30">30-day contract</option></select>
       <button class="a" data-wh="set">Set</button></div><div data-f="whlist"></div><p class="k">The bot keeps that warehouse at this size every day: it rents more, or gives space back (never all of it), in place of the calculator's warehouse steps.</p></details>
@@ -2230,6 +2235,8 @@
     const bd = root.querySelector('[data-f="botdry"]'); bd.checked = BOT.dry; bd.disabled = BOT.on || !!BOT.loop;
     const ba = root.querySelector('[data-f="botauto"]'); ba.checked = !!mem.auto; ba.disabled = BOT.dry;
     root.querySelector('[data-f="botsnap"]').checked = mem.snap !== false; root.querySelector('[data-f="botrole"]').value = ROLES[mem.role] ? mem.role : "all";
+    const mm = root.querySelector('[data-f="botmkmul"]'), mmv = mem.mkMul != null ? String(mem.mkMul) : ""; if (mm !== root.activeElement && mm.value !== mmv) mm.value = mmv;
+    put('[data-f="mkmultext"]', +mem.mkMul > 0 ? `each store's A/B/C = their minimums × ${+mem.mkMul}` : "off: uses the calculator's amounts");
     const tb = root.querySelector('[data-f="botteam"]'); if (tb !== root.activeElement && tb.value !== (mem.team || "")) tb.value = mem.team || "";
     put('[data-f="team"]', !mem.team ? "No team code: this bot plans with its own calculator. The leader presses New code and sends it to teammates; they paste it here."
       : esc(`${mem.teamLead ? "You lead: your calculator's plan goes to the team." : "Your bot runs the leader's plan."}${TEAM.err ? " Team note: " + TEAM.err + "." : ""} `) + Object.entries((TEAM.data || {}).bots || {}).sort((a, b) => b[1].at - a[1].at).map(([id, x]) =>
@@ -2250,6 +2257,7 @@
     if (e.target.dataset && e.target.dataset.bot === "team") { const v = e.target.value.trim(); if (v) { mem.team = v; mem.teamLead = false; } else delete mem.team; save(); log(v ? `Bot: joined team note ${v}: runs the leader's plan.` : "Bot: left the team note."); if (v) teamGet().then(paint); paint(); return; }
     if (e.target.dataset && e.target.dataset.bot === "role") { mem.role = e.target.value; save(); log(`Bot: role ${ROLES[mem.role][0]}${mem.role === "all" ? "" : ": the other parts of the plan are left to teammates' bots"}.`); paint(); return; }
     if (e.target.dataset && e.target.dataset.bot === "snap") { mem.snap = !!e.target.checked; save(); log(mem.snap ? "Bot: takes fixed-price B2B deals the moment a day starts (from 4/10 of the game)." : "Bot: B2B deals only from the calculator's plan."); paint(); return; }
+    if (e.target.dataset && e.target.dataset.bot === "mkmul") { const v = parseFloat(e.target.value); if (v > 0) mem.mkMul = v; else { delete mem.mkMul; delete mem.mkMin; } save(); log(v > 0 ? `Bot: marketing = each media's own minimum × ${v}.` : "Bot: marketing uses the calculator's amounts."); paint(); return; }
     if (e.target.dataset && e.target.dataset.bot === "dry") { if (!BOT.on && !BOT.loop) BOT.dry = !!e.target.checked; paint(); return; }
     const bk = e.target.dataset && e.target.dataset.b2b;
     if (bk === "mode") { B2B.mode = e.target.value === "all" ? "all" : "smart"; b2bSave(); if (B2B.at) b2bCheck().catch(() => {}); paint(); return; }
@@ -2315,7 +2323,7 @@
     busy = ""; paint();
   };
   async function next(){
-    if (newGame) { newGame = false; mem = Object.fromEntries(["gapFloors", "auto", "calcTab", "snap", "role", "team", "teamLead", "botId"].filter(k => mem[k] != null).map(k => [k, mem[k]])); save();
+    if (newGame) { newGame = false; mem = Object.fromEntries(["gapFloors", "auto", "calcTab", "snap", "role", "team", "teamLead", "botId", "mkMul"].filter(k => mem[k] != null).map(k => [k, mem[k]])); save();
       D = null; ready = false; dayRead = 0; sentBody = lastSig = ""; b2bSeries = salesWait = null; stale = ""; lap = {day: 0};
       BIDS = {rows: {}, team: ""}; bidsSave(); WEB.rows = []; WEB.post = null; APR = {day: 0}; APRX = []; aprSave(); log("A new game: starting over."); }
     if (!seenDay) return false;
