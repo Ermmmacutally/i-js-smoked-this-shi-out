@@ -3,7 +3,7 @@
 (async () => {
   if (window.__ff && window.__ff.stop) window.__ff.stop();
   document.getElementById("ff-reader-box")?.remove(); document.getElementById("ff-calc")?.remove();
-  const V = 4, BUILD = "v13.29", LIST = 1030, CLICK = 1500, DEV = 0.0203, DEVN = 8;
+  const V = 4, BUILD = "v13.30", LIST = 1030, CLICK = 1500, DEV = 0.0203, DEVN = 8;
   const MODE = String(window.__FF_MODE || ""), TAG = MODE;
   const LOGK = "ff-reader-log:" + location.host;
   let LOG = []; try { LOG = JSON.parse(localStorage.getItem(LOGK)) || []; } catch (e) {}
@@ -632,7 +632,7 @@
     const pm = t.match(/Product\s*:\s*(.+?)\s+([\d,]+)\s*Unit/i);
     const bid = [...c.querySelectorAll("a,button,input[type=button],input[type=submit]")].find(b => /^\s*bid\s*$/i.test(b.textContent || b.value));
     const o = {id: g(/OFFER\s*(\d+)/), client: g(/Client\s*:\s*(.+?)\s+Product/), product: pm && pm[1].trim(), qty: pm && toNum(pm[2]),
-      each: g(/Each\s*:\s*([\d.]+)/, Number), maxBid: g(/Max bid price allowed\s*:\s*([\d.]+)/, Number), due: g(/Expected Delivery Day\s*:\s*(\d+)/, Number),
+      each: g(/Each\s*:\s*([\d.,]+)/, toNum), maxBid: g(/Max bid price allowed\s*:\s*([\d.,]+)/, toNum), due: g(/Expected Delivery Day\s*:\s*(\d+)/, Number),
       penalty: g(/Late penalty\s*:\s*([\d,]+)/, toNum), asked: g(/Requested\s*(\d+)/, Number), minBidders: g(/Minimum bidders\s*:\s*(\d+)/, Number), resultDay: g(/Bid Result Day\s*(\d+)/, Number)};
     o.kind = o.maxBid != null ? "bid" : "fixed";
     o.state = /We participated/i.test(t) ? "done" : /Taken by others/i.test(t) ? "gone" : /\b(won|lost|accepted|awarded|expired|closed)\b/i.test(t) ? "done" : o.kind === "bid" && !bid ? "done"
@@ -690,7 +690,7 @@
       .map(m => ({team: m[1], price: +m[2], win: !!m[3]}));
     const al = [...r.querySelectorAll("strong")].map(e => tx(e).match(/([\d,]+)\s*\/\s*([\d,]+)\s*$/)).filter(Boolean).pop(), a = linksIn(r, u => /cmd=B2BECM_SOS_ALLOC/i.test(u))[0];
     return {so: g(/B2B SO\s*(\d+)/i) || r.id.slice(3), id: g(/Offer ID\s*:\s*(\d+)/i), kind: /Max bid price allowed/i.test(t) ? "bid" : "fixed", client: g(/Client\s*:\s*(.+?)\s+Product\b/i),
-      product: pm && pm[1].trim(), qty: pm && toNum(pm[2]), maxBid: g(/Max bid price allowed\s*:\s*([\d.]+)/i, Number), each: g(/Each\s*:\s*([\d.]+)/i, Number),
+      product: pm && pm[1].trim(), qty: pm && toNum(pm[2]), maxBid: g(/Max bid price allowed\s*:\s*([\d.,]+)/i, toNum), each: g(/Each\s*:\s*([\d.,]+)/i, toNum),
       minBidders: g(/Minimum bidders\s*:\s*(\d+)/i, Number), due: g(/Expected Delivery Day\s*:\s*(\d+)/i, Number), penalty: g(/Late penalty\s*:\s*([\d,]+)/i, toNum),
       ourBid: g(/We Bid\s*([\d.]+)/i, Number), bids, postDay: g(/Requested\s*(\d+)/i, Number), resultDay: g(/Bid Result Day\s*(\d+)/i, Number),
       allocDay: g(/Fully Allocated Day\s*(\d+)/i, Number), deliveredDay: g(/Delivered\s*(\d+)/i, Number), status: statusOf(r), allocated: al ? toNum(al[1]) : null, allocUrl: a ? a.url : null};

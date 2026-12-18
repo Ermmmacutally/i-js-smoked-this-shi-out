@@ -172,7 +172,7 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   const mem = await p.evaluate(() => JSON.parse(localStorage.getItem("ff-reader:" + location.host + ":14")).calcTab);
   check("D2 own tab preferred for a while", typeof mem === "number" && mem > Date.now() + 3600e3, String(mem));
   const rep = await p.evaluate(() => window.__ff.report());
-  check("D2 report has the link and the log", /reader v13\.29/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
+  check("D2 report has the link and the log", /reader v13\.30/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
   check("D2 no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
@@ -324,7 +324,17 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   check("P no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
-{ 
+{   // TH: a B2B price with a thousands separator (68,000) must parse as 68000, not 68 (the comma truncated the number, so the bot bid ~68)
+  const {ctx, p, errs} = await open("", MEM, "&big=1");
+  await p.evaluate(pl => window.__ff.plan(pl), PLAN);
+  await click(p, '[data-bot="go"]'); await runDone(p);
+  const d = await p.evaluate(() => window.__ff.data()), O = id => (d.b2bOffers || []).find(o => o.id === id) || {};
+  check("TH bid offer keeps its full max bid", O("16").maxBid === 68000, "maxBid=" + O("16").maxBid);
+  check("TH fixed offer keeps its full price", O("17").price === 68000, "price=" + O("17").price);
+  check("TH no page errors", !errs.length, errs.join("; "));
+  await ctx.close();
+}
+{
   const {ctx, p, errs} = await open("", MEM, "&so=1");
   await p.evaluate(() => window.__ff.orders());
   await p.evaluate(pl => window.__ff.plan(pl), {...PLAN, steps: [{id: "q:ship:702", seq: 1, section: "b2b", action: "ship", target: "702", product: "Hot Chocolate", cost: 0}]});
