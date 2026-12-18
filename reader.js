@@ -3,7 +3,7 @@
 (async () => {
   if (window.__ff && window.__ff.stop) window.__ff.stop();
   document.getElementById("ff-reader-box")?.remove(); document.getElementById("ff-calc")?.remove();
-  const V = 4, BUILD = "v13.28", LIST = 1030, CLICK = 1500, DEV = 0.0203, DEVN = 8;
+  const V = 4, BUILD = "v13.29", LIST = 1030, CLICK = 1500, DEV = 0.0203, DEVN = 8;
   const MODE = String(window.__FF_MODE || ""), TAG = MODE;
   const LOGK = "ff-reader-log:" + location.host;
   let LOG = []; try { LOG = JSON.parse(localStorage.getItem(LOGK)) || []; } catch (e) {}
@@ -1587,23 +1587,46 @@
     const hit = f.fields.map(x => x[0]).filter(k => /^invest\d+$/i.test(k) && nm(name) && norm(f.labels[k] || "").includes(nm(name)));
     return hit.length === 1 ? hit[0].replace(/^invest/i, "") : null;
   };
+  const mkRatio = (pop, mode) => {   // a city's population by age -> A(elderly) : B(adult) : C(kids) as whole percents summing to 100
+    const e = +pop.e || 0, a = +pop.a || 0, k = +pop.k || 0, tot = e + a + k; if (!(tot > 0)) return null;
+    const keys = ["A", "B", "C"], raw = {A: e / tot * 100, B: a / tot * 100, C: k / tot * 100}, r = {};
+    for (const x of keys) r[x] = Math.round(raw[x] / 5) * 5;   // nearest 5%
+    const s = r.A + r.B + r.C; if (s !== 100) r[keys.slice().sort((x, y) => raw[y] - raw[x])[0]] += 100 - s;   // rounding slack goes on the biggest share, so they total 100
+    if (mode === 10) { const five = keys.filter(x => r[x] % 10 !== 0); if (five.length === 2) { const [lo, hi] = five.sort((x, y) => r[x] - r[y]); r[lo] -= 5; r[hi] += 5; } }   // 10% mode: merge the two 5s into clean 10s — smaller rounds down, bigger takes the spare 5
+    return r;
+  };
   const mktWiz = async (run, list, url) => {   // Mode 14: Media A/B/C card, then every store's GBP/day on one screen, then confirm
     const h1 = await get(url), cards = [...dom(h1).querySelectorAll("[data-action^='marketing']")].map(el => ({act: el.getAttribute("data-action"), text: tx(el)}));
     const agOf = name => { const k = String(name || "").trim(), m = k.match(/^M([A-Z])$/i), t = (m ? "Media " + m[1] : k).toLowerCase(), hit = cards.filter(c => c.text.toLowerCase() === t);
       return hit.length === 1 ? hit[0] : m && cards.length === 3 ? cards["ABC".indexOf(m[1].toUpperCase())] || null : null; };
-    const by = new Map(), mul = +mem.mkMul || 0;   // mul > 0: ignore the plan's amount, spend each media's own minimum × mul (the minimum is the "ratio"); 1 = learn a new minimum (the game keeps its floor)
-    for (const s of list) {
-      const parts = s.media && typeof s.media === "object" && Object.keys(s.media).length ? Object.entries(s.media) : [[s.agency || "", s.act === "pause" ? 0 : s.price ?? s.qty]], got = [];
-      for (const [name, v] of parts) { const c = agOf(name); if (!c) { mark(s, "failed", `no single media “${name}” on the marketing screen`); break; }
-        let amt = Math.round(+v);
-        if (mul > 0 && s.act !== "pause") { const min = (mem.mkMin && mem.mkMin[c.act] || {})[nm(s.where)]; amt = min > 0 ? Math.round(min * mul) : 1; }   // min unknown yet: send 1 so the game bumps it to the floor, which we then learn
-        got.push([c, amt]); }
-      if (s.state === "failed") { oops(run); continue; }
-      if (got.some(([, v]) => !(v >= 0))) { mark(s, "failed", "the plan has no GBP/day for it"); oops(run); continue; }
-      const cost = mul > 0 ? got.reduce((t, [, v]) => t + v, 0) : (s.cost > 0 ? s.cost : got.reduce((t, [, v]) => t + v, 0)), why = refuse(run, s, cost, list.filter(x => x !== s && x.queued).reduce((t, x) => t + x.cost, 0));
-      if (why) { mark(s, "skipped", why); continue; }
+    const by = new Map(), mode = (mem.mkMode === "5" || mem.mkMode === "10") ? +mem.mkMode : 0, mul = +mem.mkMul > 0 ? +mem.mkMul : 1;
+    const queue = (s, got) => {   // got: [[card, amount], ...]; book the cost, check the budget, add to each media's screen
+      const cost = got.reduce((t, [, v]) => t + v, 0), why = refuse(run, s, cost, list.filter(x => x !== s && x.queued).reduce((t, x) => t + x.cost, 0));
+      if (why) { mark(s, "skipped", why); return; }
       s.queued = true; s.cost = cost; s.parts = got.length; s.okParts = 0; s.amount = cost; s.qtyDone = cost; s.priceDone = cost;
       for (const [c, v] of got) by.set(c, [...(by.get(c) || []), {s, val: v}]);
+    };
+    if (mode) {   // marketing by age (2026-12-18): split each city across Media A/B/C by its population, in multiples of the game's own increment
+      const A = agOf("MA"), B = agOf("MB"), C = agOf("MC");
+      if (!A || !B || !C) { for (const s of list) mark(s, "failed", "the marketing screen doesn't show Media A, B and C"); }
+      else {
+        const a0 = await wizSend(formOf(h1), {nextAction: A.act}), m0 = typeof a0 === "string" ? a0.match(/\bincrement\s*=\s*(\d+)/) : null, INC = m0 ? +m0[1] : 0;   // the wizard sets "var increment = N" (e.g. 388); every valid amount is a multiple of it
+        if (!INC) { for (const s of list) mark(s, "skipped", "couldn't read the game's marketing increment"); }
+        else { const seen = new Set(); for (const s of list) {   // the calculator sends one step per store+media; in age mode one step covers all three media for its store
+          const key = nm(s.where);
+          if (seen.has(key)) { mark(s, "done", `covered by the ${s.where} marketing`); continue; }
+          if (s.act === "pause") { mark(s, "skipped", "marketing by age doesn't pause a store"); continue; }
+          const pop = mem.mkPop && mem.mkPop[key], r = pop ? mkRatio(pop, mode) : null;
+          if (!r) { mark(s, "skipped", `type ${s.where}'s population (elderly/adult/kids) in the bot's Marketing by age box`); continue; }
+          seen.add(key); s.ratio = r; queue(s, [[A, r.A], [B, r.B], [C, r.C]].map(([c, pct]) => [c, Math.round(pct / mode * mul) * INC]));   // amount = (percent ÷ step) × multiplier, snapped to a whole increment
+        } }
+      }
+    } else for (const s of list) {   // the calculator's own amounts
+      const parts = s.media && typeof s.media === "object" && Object.keys(s.media).length ? Object.entries(s.media) : [[s.agency || "", s.act === "pause" ? 0 : s.price ?? s.qty]], got = [];
+      for (const [name, v] of parts) { const c = agOf(name); if (!c) { mark(s, "failed", `no single media “${name}” on the marketing screen`); break; } got.push([c, Math.round(+v)]); }
+      if (s.state === "failed") { oops(run); continue; }
+      if (got.some(([, v]) => !(v >= 0))) { mark(s, "failed", "the plan has no GBP/day for it"); oops(run); continue; }
+      queue(s, got);
     }
     const boxes = h => {   // every store's box sits in one block, each after its "<store> Retail (GBP)" label
       const d = dom(h); d.querySelectorAll("script,style").forEach(e => e.remove());
@@ -1624,8 +1647,7 @@
       if (typeof r !== "string" || e) { xs.forEach(x => { if (x.s.state === "failed") return; x.s.unsure = typeof r !== "string" && !!r && !!r.unsure; mark(x.s, "failed", e ? `the game said “${e}”` : r ? r.err : "the bot was stopped"); }); oops(run); continue; }
       const g = await wizSend(formOf(await get(url)), {nextAction: c.act}), now = typeof g === "string" ? boxes(g) : null;   // read back what the game holds now
       for (const x of xs) { if (x.same || !x.k || x.s.state === "failed") continue; const b = now && now.find(y => y.k === x.k);
-        if (b && toNum(b.v) > x.val && x.val > 0) { if (!mem.mkMin) mem.mkMin = {}; if (!mem.mkMin[c.act]) mem.mkMin[c.act] = {}; mem.mkMin[c.act][nm(x.s.where)] = toNum(b.v); save();   // learn this media's minimum for the store, so mkMul can multiply it next time
-          if (++x.s.okParts === x.s.parts) { spend(run, x.s, x.s.cost); mark(x.s, "done", `the game keeps ${c.text} at ${b.v} for ${x.s.where}, its lowest amount, not ${x.val}`); } continue; }   // HKD game 2026-12-11: 374 asked, 1,552 kept
+        if (b && toNum(b.v) > x.val && x.val > 0) { if (++x.s.okParts === x.s.parts) { spend(run, x.s, x.s.cost); mark(x.s, "done", `the game keeps ${c.text} at ${b.v} for ${x.s.where}, its lowest amount, not ${x.val}`); } continue; }   // HKD game 2026-12-11: 374 asked, 1,552 kept
         if (b && toNum(b.v) !== x.val) { mark(x.s, "failed", `${c.text} shows ${b.v} for ${x.s.where} after the change, not ${x.val}`); oops(run); continue; }
         if (++x.s.okParts === x.s.parts) { spend(run, x.s, x.s.cost); mark(x.s, "done", `${n(x.s.cost)}/day${b ? ", the game shows it" : ""}`); } }
     }
@@ -2200,7 +2222,10 @@
       <div class="r"><label class="k">Role <select data-bot="role" data-f="botrole">${Object.entries(ROLES).map(([k, r]) => `<option value="${k}">${r[0]}</option>`).join("")}</select></label></div>
       <div class="r"><label class="k">Team code <input data-bot="team" data-f="botteam" placeholder="paste the leader's code" style="width:11em"></label><button class="a" data-bot="teamnew">New code (I lead)</button></div><p class="k" data-f="team"></p>
       <div class="r"><label class="k"><input type="checkbox" data-bot="snap" data-f="botsnap"> <span data-f="snaptext">Take fixed-price B2B deals the moment a day starts, from 4/10 of the game</span></label></div>
-      <div class="r"><label class="k">Marketing = each media's own minimum × <input data-bot="mkmul" data-f="botmkmul" inputmode="decimal" placeholder="off" style="width:3.5em"></label> <span class="k" data-f="mkmultext"></span></div>
+      <details><summary class="k">Marketing by age <span data-f="mksum"></span></summary>
+      <div class="r"><label class="k">Mode <select data-bot="mkmode" data-f="botmkmode"><option value="">off — use the calculator</option><option value="10">10% steps</option><option value="5">5% steps (spends double)</option></select></label> <label class="k">multiplier <input data-bot="mkmul" data-f="botmkmul" inputmode="decimal" placeholder="1" style="width:3.2em"></label></div>
+      <div data-f="mkpop"></div>
+      <p class="k">Type each city's population (elderly / adult / kids). The bot splits that city's marketing across Media A (elderly), B (adult), C (kids) by those shares, in whole steps of the game's own increment. 5% mode spends double 10% mode; the multiplier scales both.</p></details>
       <details><summary class="k">Warehouse space: <span data-f="whsum">the calculator decides</span></summary><div class="r"><select data-wh="city" data-f="whcity" aria-label="Warehouse"></select>
       <input type="number" min="500" step="500" data-wh="m2" placeholder="m²" aria-label="Square metres" style="width:7em"><select data-wh="term" aria-label="Contract"><option value="">its contract now</option><option value="1">1-day contract</option><option value="7">7-day contract</option><option value="30">30-day contract</option></select>
       <button class="a" data-wh="set">Set</button></div><div data-f="whlist"></div><p class="k">The bot keeps that warehouse at this size every day: it rents more, or gives space back (never all of it), in place of the calculator's warehouse steps.</p></details>
@@ -2235,8 +2260,15 @@
     const bd = root.querySelector('[data-f="botdry"]'); bd.checked = BOT.dry; bd.disabled = BOT.on || !!BOT.loop;
     const ba = root.querySelector('[data-f="botauto"]'); ba.checked = !!mem.auto; ba.disabled = BOT.dry;
     root.querySelector('[data-f="botsnap"]').checked = mem.snap !== false; root.querySelector('[data-f="botrole"]').value = ROLES[mem.role] ? mem.role : "all";
+    const mkMode = mem.mkMode === "5" || mem.mkMode === "10" ? mem.mkMode : "", mkMul = +mem.mkMul > 0 ? +mem.mkMul : 1;
+    root.querySelector('[data-f="botmkmode"]').value = mkMode;
     const mm = root.querySelector('[data-f="botmkmul"]'), mmv = mem.mkMul != null ? String(mem.mkMul) : ""; if (mm !== root.activeElement && mm.value !== mmv) mm.value = mmv;
-    put('[data-f="mkmultext"]', +mem.mkMul > 0 ? `each store's A/B/C = their minimums × ${+mem.mkMul}` : "off: uses the calculator's amounts");
+    put('[data-f="mksum"]', mkMode ? `on: ${mkMode}% steps${mkMul !== 1 ? ` × ${mkMul}` : ""}` : "off");
+    const mkCities = (D && D.cities || []).map(c => c.name);
+    put('[data-f="mkpop"]', mkMode ? (mkCities.length ? `<table><tr><td></td><th class="k">elderly</th><th class="k">adult</th><th class="k">kids</th><th class="k">A : B : C</th></tr>${mkCities.map(c => `<tr><td class="k">${esc(c)}</td>${["e", "a", "k"].map(g => `<td><input type="number" min="0" data-pop="${esc(nm(c))}" data-age="${g}" style="width:5em" aria-label="${esc(c)} ${g}"></td>`).join("")}<td class="k n" data-ratio="${esc(nm(c))}"></td></tr>`).join("")}</table>` : '<p class="k">No cities read yet.</p>') : "");
+    if (mkMode) for (const c of mkCities) { const key = nm(c), pop = (mem.mkPop || {})[key] || {};
+      for (const g of ["e", "a", "k"]) { const i = root.querySelector(`[data-pop="${key}"][data-age="${g}"]`), v = pop[g] != null ? String(pop[g]) : ""; if (i && i !== root.activeElement && i.value !== v) i.value = v; }
+      const r = mkRatio(pop, +mkMode), rc = root.querySelector(`[data-ratio="${key}"]`); if (rc) rc.textContent = r ? `${r.A} : ${r.B} : ${r.C}` : ""; }
     const tb = root.querySelector('[data-f="botteam"]'); if (tb !== root.activeElement && tb.value !== (mem.team || "")) tb.value = mem.team || "";
     put('[data-f="team"]', !mem.team ? "No team code: this bot plans with its own calculator. The leader presses New code and sends it to teammates; they paste it here."
       : esc(`${mem.teamLead ? "You lead: your calculator's plan goes to the team." : "Your bot runs the leader's plan."}${TEAM.err ? " Team note: " + TEAM.err + "." : ""} `) + Object.entries((TEAM.data || {}).bots || {}).sort((a, b) => b[1].at - a[1].at).map(([id, x]) =>
@@ -2257,7 +2289,10 @@
     if (e.target.dataset && e.target.dataset.bot === "team") { const v = e.target.value.trim(); if (v) { mem.team = v; mem.teamLead = false; } else delete mem.team; save(); log(v ? `Bot: joined team note ${v}: runs the leader's plan.` : "Bot: left the team note."); if (v) teamGet().then(paint); paint(); return; }
     if (e.target.dataset && e.target.dataset.bot === "role") { mem.role = e.target.value; save(); log(`Bot: role ${ROLES[mem.role][0]}${mem.role === "all" ? "" : ": the other parts of the plan are left to teammates' bots"}.`); paint(); return; }
     if (e.target.dataset && e.target.dataset.bot === "snap") { mem.snap = !!e.target.checked; save(); log(mem.snap ? "Bot: takes fixed-price B2B deals the moment a day starts (from 4/10 of the game)." : "Bot: B2B deals only from the calculator's plan."); paint(); return; }
-    if (e.target.dataset && e.target.dataset.bot === "mkmul") { const v = parseFloat(e.target.value); if (v > 0) mem.mkMul = v; else { delete mem.mkMul; delete mem.mkMin; } save(); log(v > 0 ? `Bot: marketing = each media's own minimum × ${v}.` : "Bot: marketing uses the calculator's amounts."); paint(); return; }
+    if (e.target.dataset && e.target.dataset.bot === "mkmode") { const v = e.target.value; if (v === "5" || v === "10") mem.mkMode = v; else delete mem.mkMode; save(); log(mem.mkMode ? `Bot: marketing by age, ${mem.mkMode}% steps.` : "Bot: marketing uses the calculator's amounts."); paint(); return; }
+    if (e.target.dataset && e.target.dataset.bot === "mkmul") { const v = parseFloat(e.target.value); if (v > 0) mem.mkMul = v; else delete mem.mkMul; save(); log(v > 0 ? `Bot: marketing multiplier ${v}.` : "Bot: marketing multiplier reset to 1."); paint(); return; }
+    const pk = e.target.dataset && e.target.dataset.pop;
+    if (pk) { const g = e.target.dataset.age, v = parseFloat(e.target.value); mem.mkPop = mem.mkPop || {}; mem.mkPop[pk] = mem.mkPop[pk] || {}; if (v >= 0) mem.mkPop[pk][g] = v; else delete mem.mkPop[pk][g]; if (!Object.keys(mem.mkPop[pk]).length) delete mem.mkPop[pk]; save(); paint(); return; }
     if (e.target.dataset && e.target.dataset.bot === "dry") { if (!BOT.on && !BOT.loop) BOT.dry = !!e.target.checked; paint(); return; }
     const bk = e.target.dataset && e.target.dataset.b2b;
     if (bk === "mode") { B2B.mode = e.target.value === "all" ? "all" : "smart"; b2bSave(); if (B2B.at) b2bCheck().catch(() => {}); paint(); return; }
@@ -2323,7 +2358,7 @@
     busy = ""; paint();
   };
   async function next(){
-    if (newGame) { newGame = false; mem = Object.fromEntries(["gapFloors", "auto", "calcTab", "snap", "role", "team", "teamLead", "botId", "mkMul"].filter(k => mem[k] != null).map(k => [k, mem[k]])); save();
+    if (newGame) { newGame = false; mem = Object.fromEntries(["gapFloors", "auto", "calcTab", "snap", "role", "team", "teamLead", "botId", "mkMul", "mkMode", "mkPop"].filter(k => mem[k] != null).map(k => [k, mem[k]])); save();
       D = null; ready = false; dayRead = 0; sentBody = lastSig = ""; b2bSeries = salesWait = null; stale = ""; lap = {day: 0};
       BIDS = {rows: {}, team: ""}; bidsSave(); WEB.rows = []; WEB.post = null; APR = {day: 0}; APRX = []; aprSave(); log("A new game: starting over."); }
     if (!seenDay) return false;

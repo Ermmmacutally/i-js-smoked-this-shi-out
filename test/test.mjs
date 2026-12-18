@@ -172,7 +172,7 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   const mem = await p.evaluate(() => JSON.parse(localStorage.getItem("ff-reader:" + location.host + ":14")).calcTab);
   check("D2 own tab preferred for a while", typeof mem === "number" && mem > Date.now() + 3600e3, String(mem));
   const rep = await p.evaluate(() => window.__ff.report());
-  check("D2 report has the link and the log", /reader v13\.28/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
+  check("D2 report has the link and the log", /reader v13\.29/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
   check("D2 no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
@@ -705,19 +705,34 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   check("MK no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
-{   // MX: marketing = each media's OWN minimum × a multiplier (user, 2026-12-18). A known minimum is multiplied; an unknown one is learned (the game keeps its floor), then multiplied next time.
-  const mem = {...MEM, mkMul: 2, mkMin: {marketing2: {berlin: 50}}};   // Media B's minimum already known (50); Media A and C unknown
-  const plan = {...only(() => false), planId: "test-mkmul", budgets: {...PLAN.budgets, marketing: 50000}};
-  plan.steps = ["MA", "MB", "MC"].map((ag, i) => ({id: `d5:mkt:Berlin:${ag}`, seq: i + 1, section: "marketing", action: "set", target: "Berlin", price: 999, agency: ag, cost: 999}));
-  const {ctx, p, errs} = await open("", mem, "&m14=1&cash=2000000&mkmins=195,50,900");
+{   // MX: marketing by age (user, 2026-12-18). Each city's budget splits over Media A/B/C by its population; amounts are whole multiples of the game's own increment × a multiplier. One plan step per store+media; in age mode one step covers all three.
+  const mem = {...MEM, mkMode: "10", mkPop: {berlin: {e: 3.5, a: 1.5, k: 5.5}}};   // City A example: raw 33/14/52 → nearest-5 35/15/50 → 10% mode 40/10/50
+  const plan = {...only(() => false), planId: "test-mkage", budgets: {...PLAN.budgets, marketing: 20000}};
+  plan.steps = [...["MA", "MB", "MC"].map((ag, i) => ({id: `d5:mkt:Berlin:${ag}`, seq: i + 1, section: "marketing", action: "set", target: "Berlin", price: 999, agency: ag, cost: 999})),
+    {id: "d5:mkt:Cologne:MA", seq: 4, section: "marketing", action: "set", target: "Cologne", price: 999, agency: "MA", cost: 999}];   // Cologne has no population typed
+  const {ctx, p, errs} = await open("", mem, "&m14=1&cash=2000000&inc=100");   // increment 100: 40%→400, 10%→100, 50%→500
   await p.evaluate(pl => window.__ff.plan(pl), plan); await click(p, '[data-bot="go"]'); await runDone(p);
-  const S = await steps(p), L = await server(), m2 = await memOf(p), on = await p.evaluate(() => window.__ff.bot.on);
+  const S = await steps(p), L = await server(), on = await p.evaluate(() => window.__ff.bot.on);
   for (const s of S) console.log("  ", s.sec, s.t, "=>", s.st, "|", s.why);
-  check("MX known minimum × 2: Media B 50 → 100", L.S.mkt.MB[11] === 100, "MB[11]=" + L.S.mkt.MB[11]);
-  check("MX unknown minimum learned, the game keeps its floor: A 195, C 900", L.S.mkt.MA[11] === 195 && L.S.mkt.MC[11] === 900, JSON.stringify({A: L.S.mkt.MA[11], C: L.S.mkt.MC[11]}));
-  check("MX the learned minimums are cached for next time", m2.mkMin && m2.mkMin.marketing1 && m2.mkMin.marketing1.berlin === 195 && m2.mkMin.marketing3 && m2.mkMin.marketing3.berlin === 900, JSON.stringify(m2.mkMin));
-  check("MX no failures, bot still running", S.length === 3 && S.every(s => s.st === "done") && on, S.map(s => s.st).join(","));
+  check("MX 10% mode splits Berlin 40/10/50 × increment 100: A 400, B 100, C 500", L.S.mkt.MA[11] === 400 && L.S.mkt.MB[11] === 100 && L.S.mkt.MC[11] === 500, JSON.stringify({A: L.S.mkt.MA[11], B: L.S.mkt.MB[11], C: L.S.mkt.MC[11]}));
+  const berlin = S.filter(s => s.t === "Berlin");
+  check("MX one Berlin step is applied, the other two are covered", berlin.length === 3 && berlin.filter(s => s.st === "done").length === 3 && berlin.filter(s => /covered/.test(s.why)).length === 2, berlin.map(s => s.st + " " + s.why).join(" | "));
+  check("MX a store with no population typed is skipped, not failed", S.some(s => s.t === "Cologne" && s.st === "skipped" && /population/.test(s.why)), S.filter(s => s.t === "Cologne").map(s => s.st + " " + s.why).join(" | "));
+  check("MX no failures, bot still running", S.every(s => s.st !== "failed") && on, S.map(s => s.st).join(","));
   check("MX no page errors", !errs.length, errs.join("; "));
+  await ctx.close();
+}
+{   // MY: 5% mode with a multiplier. Same City A population: 5% keeps 35/15/50; mul 2 doubles each media's steps. increment 100 → A 1400, B 600, C 2000.
+  const mem = {...MEM, mkMode: "5", mkMul: 2, mkPop: {berlin: {e: 3.5, a: 1.5, k: 5.5}}};
+  const plan = {...only(() => false), planId: "test-mkage5", budgets: {...PLAN.budgets, marketing: 20000}};
+  plan.steps = ["MA", "MB", "MC"].map((ag, i) => ({id: `d5:mkt:Berlin:${ag}`, seq: i + 1, section: "marketing", action: "set", target: "Berlin", price: 999, agency: ag, cost: 999}));
+  const {ctx, p, errs} = await open("", mem, "&m14=1&cash=2000000&inc=100");
+  await p.evaluate(pl => window.__ff.plan(pl), plan); await click(p, '[data-bot="go"]'); await runDone(p);
+  const S = await steps(p), L = await server(), on = await p.evaluate(() => window.__ff.bot.on);
+  for (const s of S) console.log("  ", s.sec, s.t, "=>", s.st, "|", s.why);
+  check("MY 5% mode 35/15/50 × 2 × increment 100: A 1400, B 600, C 2000", L.S.mkt.MA[11] === 1400 && L.S.mkt.MB[11] === 600 && L.S.mkt.MC[11] === 2000, JSON.stringify({A: L.S.mkt.MA[11], B: L.S.mkt.MB[11], C: L.S.mkt.MC[11]}));
+  check("MY no failures, bot still running", S.length === 3 && S.every(s => s.st === "done") && on, S.map(s => s.st).join(","));
+  check("MY no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
 {   // GA: with grab-all on, slow deal answers don't hold up the day's sales read (HKD game 2026-12-11: from day 37 no day's read finished, so no stock orders or plan)
