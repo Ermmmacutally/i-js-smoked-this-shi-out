@@ -3,7 +3,7 @@
 (async () => {
   if (window.__ff && window.__ff.stop) window.__ff.stop();
   document.getElementById("ff-reader-box")?.remove(); document.getElementById("ff-calc")?.remove();
-  const V = 4, BUILD = "v13.30", LIST = 1030, CLICK = 1500, DEV = 0.0203, DEVN = 8;
+  const V = 4, BUILD = "v13.31", LIST = 1030, CLICK = 1500, DEV = 0.0203, DEVN = 8;
   const MODE = String(window.__FF_MODE || ""), TAG = MODE;
   const LOGK = "ff-reader-log:" + location.host;
   let LOG = []; try { LOG = JSON.parse(localStorage.getItem(LOGK)) || []; } catch (e) {}
@@ -610,12 +610,12 @@
       .pill{display:inline-flex;gap:6px;align-items:center;background:#FAFBF8;color:#18231E;border:2px solid #2445A8;border-radius:999px;padding:6px 12px;cursor:pointer;font-weight:600}
       @media (pointer:coarse){button.a{min-height:42px;padding:8px 14px}.x{min-width:40px;min-height:40px}.pill{min-height:42px}}
 </style>`;
-  const TABS = [["live", "Live"], ["today", "Today"], ["stores", "Stores"], ["stock", "Stock"], ["checks", "Checks"], ["deals", "Deals"], ["bot", "Bot"]];
+  const TABS = [["live", "Live"], ["today", "Today"], ["stores", "Stores"], ["stock", "Stock"], ["checks", "Checks"], ["deals", "Deals"], ["bids", "Bids"], ["bot", "Bot"]];
 
   try { localStorage.removeItem(KEY + ":clicks"); } catch (e) {}
-  const B2B = {used: false, mode: "smart", margin: 1.15, under: 0, at: 0, offers: [], err: "", taken: {}};
-  try { const q = JSON.parse(localStorage.getItem(KEY + ":b2b")) || {}; if (q.mode) B2B.mode = q.mode; if (+q.margin) B2B.margin = +q.margin; if (+q.under) B2B.under = +q.under; } catch (e) {}
-  const b2bSave = () => { try { localStorage.setItem(KEY + ":b2b", JSON.stringify({mode: B2B.mode, margin: B2B.margin, under: B2B.under})); } catch (e) {} };
+  const B2B = {used: false, mode: "smart", margin: 1.15, under: 0, bidFrom: 0, bidUnit: "pct", bidMax: false, at: 0, offers: [], err: "", taken: {}};
+  try { const q = JSON.parse(localStorage.getItem(KEY + ":b2b")) || {}; if (q.mode) B2B.mode = q.mode; if (+q.margin) B2B.margin = +q.margin; if (+q.under) B2B.under = +q.under; if (+q.bidFrom) B2B.bidFrom = +q.bidFrom; if (q.bidUnit === "usd") B2B.bidUnit = "usd"; B2B.bidMax = !!q.bidMax; } catch (e) {}
+  const b2bSave = () => { try { localStorage.setItem(KEY + ":b2b", JSON.stringify({mode: B2B.mode, margin: B2B.margin, under: B2B.under, bidFrom: B2B.bidFrom, bidUnit: B2B.bidUnit, bidMax: B2B.bidMax})); } catch (e) {} };
   const isLabel = e => e.children.length < 3 && /^\s*OFFER\s*$/.test(e.textContent);
   const offerCards = doc => [...doc.querySelectorAll("body *")].filter(isLabel).map(l => {
     let c = l; while (c.parentElement && c.parentElement !== doc.body && [...c.parentElement.querySelectorAll("*")].filter(isLabel).length === 1) c = c.parentElement;
@@ -643,8 +643,13 @@
     const ps = (D && D.products || []).filter(p => p.cost > 0), nm1 = ps.map(p => p.name); return Object.fromEntries(ps.filter(p => !nm1.some(y => y !== p.name && y.startsWith(p.name))).map(p => [p.name, p.cost])); };
   const costOf = (costs, name) => { for (const k in costs) if (name && (name === k || name.startsWith(k))) return costs[k]; return null; };
   const stockOf = name => (D && D.warehouses || []).reduce((t, w) => t + (w.items || []).filter(it => it.name === name).reduce((a, it) => a + (it.qty || 0), 0), 0);
+  const bidOf = (o, cost) => {   // what to bid on a bid offer: from the item's cost (Bids tab), else the old "under the max" fallback; never over the offer's max
+    if (B2B.bidMax) return o.maxBid;
+    if (cost != null && B2B.bidFrom > 0) return Math.min(o.maxBid, B2B.bidUnit === "usd" ? cost + B2B.bidFrom : cost * (1 + B2B.bidFrom / 100));
+    return B2B.under > 0 ? Math.max(0, o.maxBid - B2B.under) : Math.floor(o.maxBid * 97) / 100;
+  };
   const judge = (o, costs, used) => {
-    const price = o.kind === "bid" ? (B2B.under > 0 ? Math.max(0, +(o.maxBid - B2B.under).toFixed(2)) : Math.floor(o.maxBid * 97) / 100) : o.each, cost = costOf(costs, o.product), have = stockOf(o.product) - (used[o.product] || 0);
+    const cost = costOf(costs, o.product), price = o.kind === "bid" ? +bidOf(o, cost).toFixed(2) : o.each, have = stockOf(o.product) - (used[o.product] || 0);
     const v = {price, cost, have, go: false, why: ""};
     if (o.state !== "open") { v.why = o.state === "gone" ? "taken by others" : "already in"; return v; }
     if (B2B.mode === "all") { v.go = true; v.why = "grab all"; return v; }
@@ -776,6 +781,17 @@
     return WEB.rows;
   };
   const paneDeals = () => paneB2B().replace('style="margin-top:12px"', "");
+  const paneBids = () => {   // one setting for the whole bot: bid this much over each item's cost price (read from retail)
+    const costs = costsNow(), prods = Object.keys(costs);
+    const over = c => B2B.bidUnit === "usd" ? c + B2B.bidFrom : c * (1 + B2B.bidFrom / 100);
+    const fb = B2B.under > 0 ? "$" + B2B.under + " under the max" : "3% under the max";
+    return `<div class="sec" style="margin-top:12px">
+      <p class="r"><label>Bid <input type="number" min="0" step="0.01" value="${B2B.bidFrom || ""}" placeholder="off" data-b2b="bidfrom" style="width:4.5em" ${B2B.bidMax ? "disabled" : ""}></label>
+      <label><select data-b2b="bidunit" ${B2B.bidMax ? "disabled" : ""}><option value="pct" ${B2B.bidUnit === "pct" ? "selected" : ""}>% over cost</option><option value="usd" ${B2B.bidUnit === "usd" ? "selected" : ""}>$ over cost</option></select></label></p>
+      <p class="r"><label><input type="checkbox" data-b2b="bidmax" ${B2B.bidMax ? "checked" : ""}> Max bid (bid the highest the offer allows)</label></p>
+      <p class="k">On a bid offer the bot bids this much over the item's cost price (from the retail screen), never over the offer's own max. Fixed-price deals are still taken at their listed price. Blank = ${fb} (Deals tab).</p>
+      ${prods.length ? `<table><tr><th>Item</th><th class="n">Cost</th><th class="n">Would bid</th></tr>${prods.map(p => `<tr><td>${esc(p)}</td><td class="n">${n(costs[p])}</td><td class="n">${B2B.bidMax ? "the max" : B2B.bidFrom > 0 ? n(+over(costs[p]).toFixed(2)) : "—"}</td></tr>`).join("")}</table>` : '<p class="m">No item costs read yet. Open a game and press Update setup.</p>'}</div>`;
+  };
   const SECTIONS = [["b2b", "B2B deals"], ["machine", "Machines"], ["rent_wh", "Warehouse space"], ["rent_shop", "Shop space"],
     ["buy_store", "Store stock"], ["buy_raw", "Raw materials"], ["buy_wh_goods", "Stock for B2B"], ["ecom", "E-commerce"], ["price", "Prices"], ["marketing", "Marketing"], ["other", "Not known"]];
   const secName = k => (SECTIONS.find(x => x[0] === k) || [k, k])[1];
@@ -2216,7 +2232,7 @@
       <div class="tabs" role="tablist">${TABS.map(([k, n]) => `<button role="tab" data-tab="${k}">${n}</button>`).join("")}</div><div class="heads" role="alert" data-f="heads"></div>
       <div class="pane" data-t="live"><p data-f="link"></p><p class="m" data-f="speed"></p><p class="m" data-f="info"></p><p class="w" data-f="stale"></p></div>
       <div class="stopbar" data-f="stopbar"></div>
-      <div class="pane" data-t="today" data-f="today"></div><div class="pane" data-t="deals" data-f="deals"></div><div class="pane" data-t="stores" data-f="stores"></div><div class="pane" data-t="stock" data-f="stock"></div><div class="pane" data-t="checks" data-f="checks"></div>
+      <div class="pane" data-t="today" data-f="today"></div><div class="pane" data-t="deals" data-f="deals"></div><div class="pane" data-t="bids" data-f="bids"></div><div class="pane" data-t="stores" data-f="stores"></div><div class="pane" data-t="stock" data-f="stock"></div><div class="pane" data-t="checks" data-f="checks"></div>
       <div class="pane" data-t="bot"><button class="a big go" data-bot="go" data-f="botgo"></button>
       <div class="r"><button class="a" data-bot="check" data-f="botcheck">Check the screens</button><button class="a" data-bot="report">Copy report</button><label class="k"><input type="checkbox" data-bot="dry" data-f="botdry"> Practice: do everything but send</label></div><div class="r"><label class="k"><input type="checkbox" data-bot="auto" data-f="botauto"> Run by itself: start now and every time the game opens (this computer)</label></div>
       <div class="r"><label class="k">Role <select data-bot="role" data-f="botrole">${Object.entries(ROLES).map(([k, r]) => `<option value="${k}">${r[0]}</option>`).join("")}</select></label></div>
@@ -2255,6 +2271,7 @@
     if (tab === "stock") put('[data-f="stock"]', paneStock());
     if (tab === "checks") put('[data-f="checks"]', paneChecks());
     if (tab === "deals" && !root.activeElement?.matches?.('input[type="number"],select')) put('[data-f="deals"]', paneDeals());
+    if (tab === "bids" && !root.activeElement?.matches?.('input[type="number"],select')) put('[data-f="bids"]', paneBids());
     if (tab === "bot") put('[data-f="bot"]', paneBot());
     const bg = root.querySelector('[data-f="botgo"]'); put('[data-f="botgo"]', BOT.on ? "■ Stop the bot" : BOT.dry ? "▶ Start a practice run" : "▶ Start the bot"); bg.classList.toggle("go", !BOT.on); bg.classList.toggle("stop", BOT.on);
     const bd = root.querySelector('[data-f="botdry"]'); bd.checked = BOT.dry; bd.disabled = BOT.on || !!BOT.loop;
@@ -2298,6 +2315,9 @@
     if (bk === "mode") { B2B.mode = e.target.value === "all" ? "all" : "smart"; b2bSave(); if (B2B.at) b2bCheck().catch(() => {}); paint(); return; }
     if (bk === "under") { B2B.under = Math.max(0, +e.target.value || 0); b2bSave(); paint(); return; }   // grab-all bids this many dollars under the max bid; empty = 3% under (user, 2026-12-14)
     if (bk === "margin") { B2B.margin = Math.min(3, Math.max(1, +e.target.value || 1.15)); b2bSave(); paint(); return; }
+    if (bk === "bidfrom") { B2B.bidFrom = Math.max(0, +e.target.value || 0); b2bSave(); if (B2B.at) b2bCheck().catch(() => {}); paint(); return; }   // bid this much over the item's cost; $ or % by bidunit
+    if (bk === "bidunit") { B2B.bidUnit = e.target.value === "usd" ? "usd" : "pct"; b2bSave(); if (B2B.at) b2bCheck().catch(() => {}); paint(); return; }
+    if (bk === "bidmax") { B2B.bidMax = !!e.target.checked; b2bSave(); if (B2B.at) b2bCheck().catch(() => {}); paint(); return; }
   });
   root.addEventListener("click", async e => {
     const bb = e.target.closest("button[data-bot]");

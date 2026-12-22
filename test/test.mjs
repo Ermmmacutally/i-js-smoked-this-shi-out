@@ -172,7 +172,7 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   const mem = await p.evaluate(() => JSON.parse(localStorage.getItem("ff-reader:" + location.host + ":14")).calcTab);
   check("D2 own tab preferred for a while", typeof mem === "number" && mem > Date.now() + 3600e3, String(mem));
   const rep = await p.evaluate(() => window.__ff.report());
-  check("D2 report has the link and the log", /reader v13\.30/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
+  check("D2 report has the link and the log", /reader v13\.31/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
   check("D2 no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
@@ -782,6 +782,33 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   check("BU grab-all bids 0.50 under the max bid of 15.5", price === "15" || price === "15.00", price);
   check("BU the setting is kept", (JSON.parse(await p.evaluate(() => localStorage.getItem("ff-reader:" + location.host + ":14:b2b"))) || {}).under === 0.5);
   check("BU no page errors", !errs.length, errs.join("; "));
+  await ctx.close();
+}
+{   // BC: the Bids tab sets one rule for the whole bot — bid this much over the item's cost price (not under the max). Hot Chocolate cost 12.52, +15% = 14.40, under the max 15.5
+  const {ctx, p, errs} = await open("", MEM, "&wfg=1");
+  await click(p, '[data-tab="deals"]'); await click(p, '[data-b2b="demon"]');
+  await click(p, '[data-tab="bids"]');
+  await p.evaluate(new Function(`const u = ${sh('[data-b2b="bidunit"]')}; u.value = "pct"; u.dispatchEvent(new Event("change", {bubbles: true, composed: true})); const i = ${sh('[data-b2b="bidfrom"]')}; i.value = "15"; i.dispatchEvent(new Event("change", {bubbles: true, composed: true}));`));
+  await click(p, '[data-tab="bot"]'); await click(p, '[data-bot="go"]'); await runDone(p);
+  const t0 = Date.now(); await fetch(BASE + "/day?d=6&offers=1");
+  for (let i = 0; i < 60 && !(await server()).log.some(x => x.t >= t0 && x.m === "POST" && x.cmd === "B2B_BID"); i++) await p.waitForTimeout(100);
+  const bid = (await server()).log.find(x => x.t >= t0 && x.m === "POST" && x.cmd === "B2B_BID"), price = bid && new URLSearchParams(bid.body).get("bidprice");
+  check("BC bids 15% over cost 12.52 = 14.40", price === "14.4" || price === "14.40", price);
+  check("BC the setting is kept", (q => q.bidFrom === 15 && q.bidUnit === "pct")(JSON.parse(await p.evaluate(() => localStorage.getItem("ff-reader:" + location.host + ":14:b2b"))) || {}));
+  check("BC no page errors", !errs.length, errs.join("; "));
+  await ctx.close();
+}
+{   // BM: the Max-bid toggle bids the highest the offer allows (15.5), ignoring the cost rule
+  const {ctx, p, errs} = await open("", MEM, "&wfg=1");
+  await click(p, '[data-tab="deals"]'); await click(p, '[data-b2b="demon"]');
+  await click(p, '[data-tab="bids"]');
+  await p.evaluate(new Function(`const c = ${sh('[data-b2b="bidmax"]')}; c.checked = true; c.dispatchEvent(new Event("change", {bubbles: true, composed: true}));`));
+  await click(p, '[data-tab="bot"]'); await click(p, '[data-bot="go"]'); await runDone(p);
+  const t0 = Date.now(); await fetch(BASE + "/day?d=6&offers=1");
+  for (let i = 0; i < 60 && !(await server()).log.some(x => x.t >= t0 && x.m === "POST" && x.cmd === "B2B_BID"); i++) await p.waitForTimeout(100);
+  const bid = (await server()).log.find(x => x.t >= t0 && x.m === "POST" && x.cmd === "B2B_BID"), price = bid && new URLSearchParams(bid.body).get("bidprice");
+  check("BM max bid = the offer's max 15.5", price === "15.5" || price === "15.50", price);
+  check("BM no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
 {   // M14r: a raw material whose name is part of a product's name ("Chocolate" in "Hot Chocolate", like "Apple" in "Apple Juice") must not hide the product's box
